@@ -47,11 +47,15 @@ jobs:
     steps:
       - name: Check the inputs
         env:
+          GH_TOKEN: ${{ github.token }}
           APP_SHA: ${{ inputs.app_sha }}
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
           [[ "$APP_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "app_sha must be a full 40 character commit SHA"; exit 1; }
           [[ "$ENVIRONMENT" =~ ^(dev|prod)$ ]] || { echo "environment must be dev or prod"; exit 1; }
+          # The image tag only holds 12 characters, so a mistyped tail would pass the
+          # image check below. Ask GitHub whether this exact commit exists.
+          [ "$(gh api "repos/erencivril/paywall-lab/commits/$APP_SHA" --jq .sha)" = "$APP_SHA" ]
           echo "TAG=sha-${APP_SHA:0:12}" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
