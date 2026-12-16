@@ -4,21 +4,20 @@ kind: Kustomization
 namespace: paywall-dev
 
 resources:
-  - ../../base
+- ../../base
 
 labels:
-  - pairs:
-      environment: dev
-    includeSelectors: false
+- pairs:
+    environment: dev
 
 # The API tests need the debug events endpoint, so dev turns it on.
 configMapGenerator:
-  - name: paywall-config
-    behavior: merge
-    literals:
-      - ENABLE_DEBUG_ENDPOINTS=true
+- behavior: merge
+  literals:
+  - ENABLE_DEBUG_ENDPOINTS=true
+  name: paywall-config
 
 images:
-  - name: paywall-lab
-    newName: ghcr.io/erencivril/paywall-lab
-    newTag: sha-451bbae7805d
+- name: paywall-lab
+  newName: ghcr.io/erencivril/paywall-lab
+  newTag: sha-beea9705abd5
