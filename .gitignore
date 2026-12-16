@@ -1,0 +1,15 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfplan
+# keep the lock files: they pin provider versions
+!.terraform.lock.hcl
+
+# local tooling
+.kube/
+*.kubeconfig
+/out/
+/artifacts/
+.DS_Store
