@@ -66,13 +66,13 @@ restart_port_forward() {
 }
 
 ready_pods() { # names of pods whose Ready condition is true
-  kubectl -n "$NAMESPACE" get pods -l "$SELECTOR" \
-    -o jsonpath='{range .items[?(@.status.conditions[?(@.type=="Ready")].status=="True")]}{.metadata.name}{"\n"}{end}'
+  kubectl -n "$NAMESPACE" get pods -l "$SELECTOR" -o json |
+    jq -r '.items[] | select(any(.status.conditions[]?; .type == "Ready" and .status == "True")) | .metadata.name'
 }
 
 endpoint_pods() { # pods that the Service currently sends traffic to
-  kubectl -n "$NAMESPACE" get endpointslices -l kubernetes.io/service-name=paywall-lab \
-    -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.targetRef.name}{"\n"}{end}'
+  kubectl -n "$NAMESPACE" get endpointslices -l kubernetes.io/service-name=paywall-lab -o json |
+    jq -r '.items[].endpoints[]? | select(.conditions.ready == true) | .targetRef.name'
 }
 
 image_stuck() { # true when a pod cannot pull its image
@@ -199,6 +199,10 @@ assert "the Deployment uses the good tag again ($image)" "$([[ "$image" == *":$G
 kubectl -n "$NAMESPACE" rollout status deployment/paywall-lab --timeout=60s >"$EVIDENCE_DIR/rollout-status-recovered.txt" 2>&1
 rc=$?
 assert "kubectl rollout status reports a finished rollout" "$rc"
+
+[ "$(ready_pods)" = "$OLD_POD" ] && [ "$(endpoint_pods | sort -u)" = "$OLD_POD" ]
+rc=$?
+assert "the original pod ($OLD_POD) is the one serving again: the rollback reused its ReplicaSet" "$rc"
 
 restart_port_forward
 scripts/smoke.sh "$BASE_URL" >"$EVIDENCE_DIR/smoke-after-recovery.txt" 2>&1
