@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The Secret "paywall-secrets" is not in this list on purpose. It holds
+# DATABASE_URL, NOTIFICATION_SIGNING_SECRET and POSTGRES_PASSWORD and is
+# created outside git (by Terraform in the cluster module, or by hand).
+resources:
+  - app-deployment.yaml
+  - app-service.yaml
+  - postgres-service.yaml
+  - postgres-statefulset.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: paywall-lab
+    includeSelectors: false
+
+configMapGenerator:
+  - name: paywall-config
+    literals:
+      - PORT=8080
+      - LOG_LEVEL=info
+      - ENABLE_DEBUG_ENDPOINTS=false
