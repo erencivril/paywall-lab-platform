@@ -21,4 +21,4 @@ configMapGenerator:
 images:
   - name: paywall-lab
     newName: ghcr.io/erencivril/paywall-lab
-    newTag: sha-451bbae7805d
+    newTag: sha-0000000drill
