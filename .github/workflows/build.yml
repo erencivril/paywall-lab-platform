@@ -41,6 +41,8 @@ jobs:
       packages: write
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
+      sha: ${{ steps.meta.outputs.sha }}
+      pushed: ${{ steps.exists.outputs.pushed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -113,8 +115,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push
+      # Tags are treated as immutable, like ECR image_tag_mutability = IMMUTABLE
+      # in infra/aws: a tag that already exists is never overwritten.
+      - name: Check whether the tag is already in the registry
+        id: exists
         if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.tag }}" >/dev/null 2>&1; then
+            echo "The tag already exists, so it is not pushed again." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push
+        if: ${{ steps.exists.outputs.pushed == 'true' }}
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -127,7 +142,7 @@ jobs:
           cache-from: type=gha
 
       - name: Summary
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ steps.exists.outputs.pushed == 'true' }}
         run: |
           {
             echo "### Image pushed"
@@ -136,3 +151,16 @@ jobs:
             echo "- digest: \`${{ steps.push.outputs.digest }}\`"
             echo "- source commit: \`${{ steps.meta.outputs.sha }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    name: promote to dev
+    needs: image
+    if: ${{ needs.image.outputs.pushed == 'true' }}
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    uses: ./.github/workflows/promote.yml
+    with:
+      app_sha: ${{ needs.image.outputs.sha }}
+      environment: dev

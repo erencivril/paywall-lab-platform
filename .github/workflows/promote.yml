@@ -1,0 +1,113 @@
+name: promote
+
+# The GitOps step. After an image is pushed, this opens a pull request that
+# changes the image tag in git (kustomize edit set image). Argo CD does not
+# see the registry; it only sees git, so the change takes effect when the pull
+# request is merged. CI is started by hand on the pull request branch because
+# events created with GITHUB_TOKEN do not start other workflows.
+
+on:
+  workflow_call:
+    inputs:
+      app_sha:
+        description: Full paywall-lab commit SHA that was built
+        required: true
+        type: string
+      environment:
+        description: Overlay to update (dev or prod)
+        required: false
+        type: string
+        default: dev
+  workflow_dispatch:
+    inputs:
+      app_sha:
+        description: Full paywall-lab commit SHA. The image sha-<first 12> must already be in GHCR.
+        required: true
+        type: string
+      environment:
+        description: Overlay to update
+        required: true
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+env:
+  IMAGE: ghcr.io/erencivril/paywall-lab
+
+jobs:
+  pull-request:
+    name: open a pull request with the new tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check the inputs
+        env:
+          APP_SHA: ${{ inputs.app_sha }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          [[ "$APP_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "app_sha must be a full 40 character commit SHA"; exit 1; }
+          [[ "$ENVIRONMENT" =~ ^(dev|prod)$ ]] || { echo "environment must be dev or prod"; exit 1; }
+          echo "TAG=sha-${APP_SHA:0:12}" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Install kustomize (checksum is pinned)
+        run: |
+          curl -sSfLo kustomize.tgz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.8.3/kustomize_v5.8.3_linux_amd64.tar.gz
+          echo "cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61  kustomize.tgz" | sha256sum -c -
+          mkdir -p "$HOME/bin"
+          tar -xzf kustomize.tgz -C "$HOME/bin" kustomize
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Make sure the image exists
+        run: docker buildx imagetools inspect "$IMAGE:$TAG" >/dev/null
+
+      - name: Change the tag
+        env:
+          APP_SHA: ${{ inputs.app_sha }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          (cd "deploy/overlays/$ENVIRONMENT" && kustomize edit set image "paywall-lab=$IMAGE:$TAG")
+          # The dev overlay is what the e2e workflow tests, and the tests come
+          # from the same paywall-lab commit as the image.
+          if [ "$ENVIRONMENT" = dev ]; then echo "$APP_SHA" > app-ref.txt; fi
+          git diff --stat
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          APP_SHA: ${{ inputs.app_sha }}
+        run: |
+          if git diff --quiet; then
+            echo "$ENVIRONMENT already uses $TAG, nothing to promote." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="promote/$ENVIRONMENT-$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -am "Promote paywall-lab $TAG to $ENVIRONMENT"
+          git push --force origin "$branch"
+
+          {
+            echo "Sets the $ENVIRONMENT image to \`$IMAGE:$TAG\`"
+            echo "(paywall-lab commit [\`${APP_SHA:0:12}\`](https://github.com/erencivril/paywall-lab/commit/$APP_SHA))."
+            echo ""
+            echo "Argo CD applies it after this pull request is merged."
+            echo "The promote workflow started lint and e2e on this branch. Check that they are green before merging."
+          } > pr-body.md
+          if [ "$(gh pr list --head "$branch" --state open --json number --jq length)" = 0 ]; then
+            gh pr create --base main --head "$branch" \
+              --title "Promote paywall-lab $TAG to $ENVIRONMENT" --body-file pr-body.md
+          fi
+          gh workflow run lint.yml --ref "$branch"
+          gh workflow run e2e.yml --ref "$branch"
+          echo "Opened or updated pull request from $branch and started lint and e2e on it." | tee -a "$GITHUB_STEP_SUMMARY"

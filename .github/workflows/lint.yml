@@ -1,6 +1,7 @@
 name: lint
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -26,6 +27,8 @@ jobs:
         run: |
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
           ./actionlint -color
+      - name: dev image tag matches app-ref.txt
+        run: scripts/check-versions.sh
       - name: shellcheck
         run: shellcheck scripts/*.sh
       - name: yamllint
