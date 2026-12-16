@@ -26,6 +26,8 @@ jobs:
         run: |
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
           ./actionlint -color
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
       - name: yamllint
         run: |
           pip install --quiet yamllint==1.38.0

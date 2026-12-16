@@ -11,5 +11,6 @@ crash.log
 .kube/
 *.kubeconfig
 /out/
+rendered/
 /artifacts/
 .DS_Store

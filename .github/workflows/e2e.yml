@@ -2,7 +2,9 @@ name: e2e
 
 # Creates a kind cluster inside the runner, installs Argo CD with Terraform,
 # lets Argo CD deploy this repository at the commit under test, and runs
-# paywall-lab's own API tests against the result.
+# paywall-lab's own API tests against the result. Then it ships a broken
+# release on purpose, checks that the old version keeps serving and that
+# Argo CD reports the problem, and rolls back with a git revert.
 
 on:
   workflow_dispatch:
@@ -30,6 +32,9 @@ jobs:
     name: kind, Terraform, Argo CD, smoke and API tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      # The failure drill creates and deletes a temporary branch (drill/<run id>).
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -114,6 +119,11 @@ jobs:
           pytest tests/api tests/contract --base-url "http://127.0.0.1:$LOCAL_PORT" \
             --html=reports/api-contract.html --self-contained-html -q | tee ../pytest.txt
           { echo "### In-cluster pytest"; echo '```'; tail -n 3 ../pytest.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Failure drill (bad release, then rollback with git revert)
+        # Pull requests from forks get a read-only token and cannot create the branch.
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: scripts/failure-drill.sh
 
       - name: Collect diagnostics
         if: ${{ failure() }}
