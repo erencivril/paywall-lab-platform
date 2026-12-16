@@ -8,6 +8,9 @@ metadata:
 spec:
   replicas: 1
   revisionHistoryLimit: 5
+  # Mark a rollout as failed after two minutes (the default is ten), so a bad
+  # release shows up as Degraded in Argo CD quickly.
+  progressDeadlineSeconds: 120
   strategy:
     type: RollingUpdate
     rollingUpdate:

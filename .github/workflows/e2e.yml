@@ -1,7 +1,8 @@
 name: e2e
 
-# Creates a kind cluster inside the runner, deploys the dev overlay and runs
-# paywall-lab's own API tests against it through a port-forward.
+# Creates a kind cluster inside the runner, installs Argo CD with Terraform,
+# lets Argo CD deploy this repository at the commit under test, and runs
+# paywall-lab's own API tests against the result.
 
 on:
   workflow_dispatch:
@@ -17,12 +18,16 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  APP: paywall-dev
   NAMESPACE: paywall-dev
   LOCAL_PORT: "8080"
+  # For pull requests github.sha is a merge commit that Argo CD cannot fetch,
+  # so use the head commit of the branch instead.
+  REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   e2e:
-    name: kind cluster, deploy, smoke and API tests
+    name: kind, Terraform, Argo CD, smoke and API tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -48,25 +53,32 @@ jobs:
           kubectl_version: v1.36.4
           wait: 120s
 
-      - name: Create the namespace and the secret (never stored in git)
-        run: |
-          kubectl apply -f deploy/overlays/dev/namespace.yaml
-          signing_secret="$(openssl rand -hex 24)"
-          db_password="$(openssl rand -hex 16)"
-          echo "::add-mask::$signing_secret"
-          echo "::add-mask::$db_password"
-          echo "NOTIFICATION_SIGNING_SECRET=$signing_secret" >> "$GITHUB_ENV"
-          kubectl -n "$NAMESPACE" create secret generic paywall-secrets \
-            --from-literal=POSTGRES_PASSWORD="$db_password" \
-            --from-literal=NOTIFICATION_SIGNING_SECRET="$signing_secret" \
-            --from-literal=DATABASE_URL="postgres://paywall:${db_password}@postgres:5432/paywall?sslmode=disable"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
 
-      - name: Deploy the dev overlay
+      - name: Terraform apply (Argo CD, namespace, secret, Application)
+        working-directory: infra/cluster
         run: |
-          kubectl apply -k deploy/overlays/dev
-          kubectl -n "$NAMESPACE" rollout status statefulset/postgres --timeout=180s
-          kubectl -n "$NAMESPACE" rollout status deployment/paywall-lab --timeout=180s
+          terraform init -input=false -lockfile=readonly
+          terraform apply -auto-approve -input=false -var "target_revision=$REVISION"
+          echo "TF_DONE=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Terraform plan shows no drift after apply
+        working-directory: infra/cluster
+        run: terraform plan -input=false -detailed-exitcode -var "target_revision=$REVISION"
+
+      - name: Wait for Argo CD to report Synced and Healthy
+        run: |
+          kubectl -n argocd wait "application/$APP" --for=jsonpath='{.status.sync.status}'=Synced --timeout=300s
+          kubectl -n argocd wait "application/$APP" --for=jsonpath='{.status.health.status}'=Healthy --timeout=300s
+          echo "Argo CD took $(( $(date +%s) - TF_DONE ))s after terraform apply to reach Synced and Healthy"
+          kubectl -n argocd get "application/$APP"
           kubectl -n "$NAMESPACE" get pods -o wide
+          revision="$(kubectl -n argocd get "application/$APP" -o jsonpath='{.status.sync.revision}')"
+          echo "Argo CD deployed revision $revision"
+          [ "$revision" = "$REVISION" ]
 
       - name: Port-forward the service
         run: |
@@ -77,6 +89,12 @@ jobs:
           done
           cat port-forward.log
           exit 1
+
+      - name: Read the signing secret that Terraform generated
+        run: |
+          secret="$(kubectl -n "$NAMESPACE" get secret paywall-secrets -o jsonpath='{.data.NOTIFICATION_SIGNING_SECRET}' | base64 -d)"
+          echo "::add-mask::$secret"
+          echo "NOTIFICATION_SIGNING_SECRET=$secret" >> "$GITHUB_ENV"
 
       - name: Smoke test
         run: |

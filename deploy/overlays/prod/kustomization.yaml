@@ -5,7 +5,6 @@ namespace: paywall-prod
 
 resources:
   - ../../base
-  - namespace.yaml
   - pdb.yaml
   - hpa.yaml
 
