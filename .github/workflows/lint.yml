@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [infra/cluster]
+        dir: [infra/cluster, infra/aws]
     defaults:
       run:
         working-directory: ${{ matrix.dir }}
@@ -75,9 +75,23 @@ jobs:
           terraform init -backend=false -input=false -lockfile=readonly
           terraform validate
       - name: tflint
+        env:
+          # Avoids GitHub API rate limits when tflint downloads the AWS ruleset.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           tflint --init
           tflint --format compact
+      - name: terraform test (mocked AWS provider, no credentials)
+        if: ${{ hashFiles(format('{0}/tests/*.tftest.hcl', matrix.dir)) != '' }}
+        run: terraform test -no-color | tee test-output.txt
+      - name: Show the test count
+        if: ${{ hashFiles(format('{0}/tests/*.tftest.hcl', matrix.dir)) != '' }}
+        run: |
+          { echo "### terraform test (${{ matrix.dir }})"; tail -n 1 test-output.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Prove the tests can fail (mutation check)
+        if: ${{ hashFiles(format('{0}/tests/*.tftest.hcl', matrix.dir)) != '' }}
+        working-directory: .
+        run: scripts/terraform-test-mutations.sh | tee mutations.txt
 
   kubernetes:
     name: kustomize build and kubeconform
