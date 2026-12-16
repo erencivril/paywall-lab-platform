@@ -120,6 +120,16 @@ jobs:
             --html=reports/api-contract.html --self-contained-html -q | tee ../pytest.txt
           { echo "### In-cluster pytest"; echo '```'; tail -n 3 ../pytest.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Resource usage from metrics-server (kubectl top)
+        run: |
+          for _ in $(seq 1 40); do
+            if kubectl -n "$NAMESPACE" top pods --no-headers 2>/dev/null | grep -q paywall-lab; then break; fi
+            sleep 3
+          done
+          { kubectl top nodes; kubectl -n "$NAMESPACE" top pods; } | tee top.txt
+          { echo "### kubectl top"; echo '```'; cat top.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -q paywall-lab top.txt
+
       - name: Failure drill (bad release, then rollback with git revert)
         # Pull requests from forks get a read-only token and cannot create the branch.
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -138,4 +148,5 @@ jobs:
             app/reports/
             smoke.txt
             pytest.txt
+            top.txt
           if-no-files-found: ignore

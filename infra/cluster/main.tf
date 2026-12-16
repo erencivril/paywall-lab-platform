@@ -121,3 +121,27 @@ resource "helm_release" "application" {
 
   depends_on = [kubernetes_secret_v1.app]
 }
+
+# ---------------------------------------------------------------------------
+# metrics-server: gives `kubectl top` and the prod HorizontalPodAutoscaler
+# their numbers. kind's kubelets use self-signed certificates, so the
+# server is told not to verify them. Do not copy that flag to a real cluster.
+# ---------------------------------------------------------------------------
+
+resource "helm_release" "metrics_server" {
+  count = var.install_metrics_server ? 1 : 0
+
+  name      = "metrics-server"
+  namespace = "kube-system"
+
+  repository = "https://kubernetes-sigs.github.io/metrics-server/"
+  chart      = "metrics-server"
+  version    = var.metrics_server_chart_version
+
+  wait    = true
+  timeout = 300
+
+  values = [yamlencode({
+    args = ["--kubelet-insecure-tls"]
+  })]
+}

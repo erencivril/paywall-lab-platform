@@ -50,3 +50,15 @@ variable "reconciliation_timeout" {
   type        = string
   default     = "30s"
 }
+
+variable "install_metrics_server" {
+  description = "Install metrics-server (kubectl top, HorizontalPodAutoscaler)."
+  type        = bool
+  default     = true
+}
+
+variable "metrics_server_chart_version" {
+  description = "Version of the metrics-server Helm chart."
+  type        = string
+  default     = "3.14.0"
+}
