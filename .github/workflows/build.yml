@@ -48,10 +48,15 @@ jobs:
 
       - name: Resolve the paywall-lab commit
         id: ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.app_ref }}
         run: |
-          ref="${{ inputs.app_ref }}"
+          ref="$INPUT_REF"
           if [ -z "$ref" ]; then ref="$(tr -d '[:space:]' < app-ref.txt)"; fi
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          # actions/checkout cannot check out a short SHA, so ask GitHub for the full one.
+          sha="$(gh api "repos/erencivril/paywall-lab/commits/$ref" --jq .sha)"
+          echo "ref=$sha" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
