@@ -15,9 +15,11 @@ on:
 permissions:
   contents: read
 
+# Runs are queued, not cancelled: cancelling a run in the middle of the failure
+# drill would leave its temporary branch behind.
 concurrency:
   group: e2e-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   APP: paywall-dev
