@@ -40,8 +40,11 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.77.0
-      - name: Scan Terraform, Kubernetes and workflow files for misconfiguration
-        run: trivy config --exit-code 1 --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml .
+      # deploy/ is scanned in the kubernetes job after kustomize renders it. Scanning
+      # the raw patch files here would report false positives, because a patch
+      # is only a fragment of a Deployment.
+      - name: Scan Terraform and workflow files for misconfiguration
+        run: trivy config --exit-code 1 --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml --skip-dirs deploy .
 
   terraform:
     name: terraform (${{ matrix.dir }})
@@ -94,8 +97,14 @@ jobs:
           echo "$HOME/bin" >> "$GITHUB_PATH"
       - name: Build and validate each overlay
         run: |
+          mkdir -p rendered
           for overlay in dev prod; do
             echo "== $overlay"
-            kustomize build "deploy/overlays/$overlay" > "/tmp/$overlay.yaml"
-            kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" "/tmp/$overlay.yaml"
+            kustomize build "deploy/overlays/$overlay" > "rendered/$overlay.yaml"
+            kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" "rendered/$overlay.yaml"
           done
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+      - name: Scan the rendered manifests for misconfiguration
+        run: trivy config --exit-code 1 --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml rendered
