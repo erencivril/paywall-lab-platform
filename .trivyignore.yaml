@@ -1,2 +1,4 @@
-# Accepted findings. Every entry needs a reason and an expiry date.
+# Accepted findings. Every entry needs a statement (the reason) and
+# expired_at (a date, so the exception cannot live forever).
+vulnerabilities: []
 misconfigurations: []
